@@ -1,0 +1,284 @@
+package com.snapvault.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.snapvault.data.BackupConfig
+import com.snapvault.data.Ledger
+import com.snapvault.util.DailySchedule
+import com.snapvault.util.NetworkState
+
+data class HomeState(
+    val cfg: BackupConfig,
+    val stats: Ledger.Stats,
+    val networkKind: NetworkState.Kind,
+    val networkLabel: String,
+    val networkHint: String,
+    val hasMediaPermission: Boolean,
+    val hasPartialPermission: Boolean,
+    /** 최근 업로드 이동평균 속도(bytes/s). 0 이면 업로드 중이 아니거나 아직 샘플이 없다. */
+    val uploadSpeedBps: Long,
+    /** 지금 업로드 루프가 돌고 있는지 — true 면 "지금 백업" 대신 "중지" 버튼을 보여준다. */
+    val isBackingUp: Boolean,
+    val recent: List<Ledger.Entry>,
+    val failures: List<Ledger.Entry>,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    state: HomeState,
+    onOpenSettings: () -> Unit,
+    onBackupNow: () -> Unit,
+    onStopBackup: () -> Unit,
+    onRetryFailed: () -> Unit,
+    onRequestPermission: () -> Unit,
+) {
+    Scaffold(
+        containerColor = Ink,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        "SnapVault",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                actions = {
+                    TextButton(onClick = onOpenSettings) { Text("설정") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Ink,
+                    titleContentColor = TextPrimary,
+                ),
+            )
+        },
+    ) { inner ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!state.hasMediaPermission) {
+                PermissionCard(state.hasPartialPermission, onRequestPermission)
+            }
+
+            ProgressCard(state.stats, state.uploadSpeedBps)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (state.isBackingUp) {
+                    Button(
+                        onClick = onStopBackup,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Danger),
+                    ) { Text("중지") }
+                } else {
+                    Button(
+                        onClick = onBackupNow,
+                        modifier = Modifier.weight(1f),
+                        // 자동 백업과 무관하게 동작한다 — 예약을 꺼둔 채 수동으로만 쓸 수 있다.
+                        enabled = state.cfg.isConfigured && state.hasMediaPermission,
+                    ) { Text("지금 백업") }
+                }
+
+                if (state.stats.failed > 0) {
+                    OutlinedButton(onClick = onRetryFailed) {
+                        Text("실패 ${state.stats.failed}건 재시도")
+                    }
+                }
+            }
+
+            NetworkCard(state)
+
+            // 서버 주소·계정·경로는 설정 화면에만 둔다 — 첫 화면에는 "언제 돌았는지"만 남긴다.
+            SectionCard {
+                LabeledRow(
+                    title = "마지막 백업",
+                    subtitle = relativeTime(state.cfg.lastRunAt),
+                ) {}
+            }
+
+            state.cfg.lastError?.let { error ->
+                SectionCard(containerColor = Surface2) {
+                    Text("최근 오류", style = MaterialTheme.typography.titleSmall, color = Danger)
+                    Text(error, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                }
+            }
+
+            if (state.failures.isNotEmpty()) {
+                SectionCard {
+                    Text("실패 목록", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    state.failures.forEach { entry ->
+                        EntryRow(entry.filename, entry.detail, Danger)
+                    }
+                }
+            }
+
+            if (state.recent.isNotEmpty()) {
+                SectionCard {
+                    Text("최근 업로드", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    state.recent.forEach { entry ->
+                        EntryRow(entry.filename, relativeTime(entry.at), TealSoft)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun ProgressCard(stats: Ledger.Stats, uploadSpeedBps: Long) {
+    SectionCard {
+        Text("백업 진행률", style = MaterialTheme.typography.labelLarge, color = TextMuted)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = "${(stats.progress * 100).toInt()}",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+            )
+            Text(
+                text = "%",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextMuted,
+                modifier = Modifier.padding(bottom = 6.dp, start = 2.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            if (uploadSpeedBps > 0) {
+                Text(
+                    text = formatSpeed(uploadSpeedBps),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Teal,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+        }
+        LinearProgressIndicator(
+            progress = { stats.progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp),
+            color = Teal,
+            trackColor = Surface2,
+        )
+        Spacer(Modifier.height(2.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // "전체"만 업로드 대상이 존재할 때만 노출 — 대기/완료/실패는 0건이라도 항상 보여준다.
+            if (stats.total > 0) {
+                StatPill("전체", stats.total, TextPrimary, Modifier.weight(1f))
+            }
+            StatPill("대기", stats.pending + stats.failed, Amber, Modifier.weight(1f))
+            StatPill("완료", stats.uploaded, TealSoft, Modifier.weight(1f))
+            StatPill("실패", stats.failed, Danger, Modifier.weight(1f))
+        }
+    }
+}
+
+private fun formatSpeed(bytesPerSecond: Long): String {
+    val kb = bytesPerSecond / 1024.0
+    return if (kb >= 1024.0) "%.1f MB/s".format(kb / 1024.0) else "%.0f KB/s".format(kb)
+}
+
+@Composable
+private fun NetworkCard(state: HomeState) {
+    val tint = when (state.networkKind) {
+        NetworkState.Kind.WIFI_UNMETERED -> Teal
+        NetworkState.Kind.OFFLINE -> Danger
+        else -> Amber
+    }
+    SectionCard(containerColor = Surface1) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(tint)
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    state.networkLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                )
+                Text(
+                    state.networkHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionCard(partial: Boolean, onRequest: () -> Unit) {
+    SectionCard(containerColor = Surface2) {
+        Text("사진 접근 권한 필요", style = MaterialTheme.typography.titleSmall, color = Amber)
+        Text(
+            text = if (partial) {
+                "현재 \"일부만 선택\" 상태입니다. 백업 앱은 라이브러리 전체 접근이 필요합니다 — " +
+                    "설정에서 \"전체 허용\"으로 변경해 주세요."
+            } else {
+                "사진을 읽을 수 없으면 백업할 대상을 찾지 못합니다."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Button(onClick = onRequest) { Text("권한 허용") }
+        }
+    }
+}
+
+@Composable
+private fun EntryRow(name: String, detail: String, tint: androidx.compose.ui.graphics.Color) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextPrimary,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            maxLines = 1,
+        )
+    }
+}

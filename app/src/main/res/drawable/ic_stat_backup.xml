@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  상태표시줄 알림 아이콘. 런처 로고와 같은 "상자에 사진 담기" 형태를 24dp 로 단순화했다.
+  (산/해 같은 세부는 이 크기에서 뭉개지므로 뺐다)
+
+  알림 아이콘은 시스템이 색을 입히므로 **흰색 실루엣 + 투명 배경**이어야 한다.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFFFF">
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="
+            M9,2.5 h6 a1,1 0 0 1 1,1 v6 a1,1 0 0 1 -1,1 h-6 a1,1 0 0 1 -1,-1 v-6 a1,1 0 0 1 1,-1 Z
+            M10.2,8.8 L12,6.2 L14.4,8.8 Z
+            M3,12.5 h18 l-1.5,3 h-15 Z
+            M4.5,15.5 h15 v4 a1.5,1.5 0 0 1 -1.5,1.5 h-12 a1.5,1.5 0 0 1 -1.5,-1.5 Z" />
+</vector>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="snap_bg">#FF0E1412</color>
+
+    <style name="Theme.SnapVault" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/snap_bg</item>
+        <item name="android:statusBarColor">@color/snap_bg</item>
+        <item name="android:navigationBarColor">@color/snap_bg</item>
+    </style>
+</resources>

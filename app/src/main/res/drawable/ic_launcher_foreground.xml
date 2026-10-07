@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SnapVault 로고 — 리본 두른 선물 상자(뚜껑 열림)에 사진을 담는 형태.
+
+  3/4 아이소메트릭 뷰라 면마다 명암이 필요해 다색으로 그린다.
+  테마 아이콘(모노크롬)은 색이 무시되므로 ic_launcher_mono.xml 로 따로 둔다.
+
+  좌표계: 윗면 마름모 T(54,46) R(78,57) B(54,68) L(30,57), 앞면 두 장은 거기서 16 아래로.
+  어댑티브 아이콘은 바깥 18dp 가 마스크로 잘리고 중앙 지름 66dp 만 안전하다 —
+  모든 꼭짓점을 중심 (54,54) 반경 33 안에 넣어 원형·스쿼클 어떤 마스크에서도 잘리지 않는다.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 왼쪽 앞면 (밝은 면) -->
+    <path
+        android:fillColor="#FFEDF2F0"
+        android:pathData="M30,57 L54,68 L54,84 L30,73 Z" />
+
+    <!-- 오른쪽 앞면 (그늘진 면) -->
+    <path
+        android:fillColor="#FFD2DEDA"
+        android:pathData="M54,68 L78,57 L78,73 L54,84 Z" />
+
+    <!-- 리본 — 왼쪽 면 -->
+    <path
+        android:fillColor="#FFF2B544"
+        android:pathData="M39.6,61.4 L44.9,63.8 L44.9,79.8 L39.6,77.4 Z" />
+
+    <!-- 리본 — 오른쪽 면 -->
+    <path
+        android:fillColor="#FFE0A235"
+        android:pathData="M63.1,63.8 L68.4,61.4 L68.4,77.4 L63.1,79.8 Z" />
+
+    <!-- 뚜껑 테두리(윗면) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,46 L78,57 L54,68 L30,57 Z" />
+
+    <!-- 리본 — 테두리 위를 가로지르는 부분 -->
+    <path
+        android:fillColor="#FFF2B544"
+        android:pathData="M39.6,61.4 L44.9,63.8 L46.4,62 L42,60.2 Z" />
+    <path
+        android:fillColor="#FFE0A235"
+        android:pathData="M63.1,63.8 L68.4,61.4 L66,60.2 L61.6,62 Z" />
+
+    <!-- 상자 안쪽 (열린 입구) -->
+    <path
+        android:fillColor="#FF22332E"
+        android:pathData="M54,49 L74,57 L54,65 L34,57 Z" />
+
+    <!-- 사진 — 입구로 들어가는 중 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M45.5,24 h17 a2.5,2.5 0 0 1 2.5,2.5 v21 a2.5,2.5 0 0 1 -2.5,2.5 h-17 a2.5,2.5 0 0 1 -2.5,-2.5 v-21 a2.5,2.5 0 0 1 2.5,-2.5 Z" />
+    <path
+        android:fillColor="#FF22332E"
+        android:pathData="M47,27 h14 a1,1 0 0 1 1,1 v15 a1,1 0 0 1 -1,1 h-14 a1,1 0 0 1 -1,-1 v-15 a1,1 0 0 1 1,-1 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,42 L54,33 L60,42 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M57,31 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 Z" />
+</vector>

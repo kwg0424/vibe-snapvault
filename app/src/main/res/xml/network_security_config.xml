@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  홈 NAS 등 http:// WebDAV 서버를 허용하기 위해 평문 트래픽을 켜둔 상태입니다.
+  Basic 인증은 평문 전송 시 비밀번호가 노출되므로, 출시 전에는
+  사용자가 입력한 호스트만 <domain-config>로 예외 처리하도록 좁혀야 합니다.
+  (docs/SPEC.md 13장 참조)
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

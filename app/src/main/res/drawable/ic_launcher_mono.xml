@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  테마 아이콘(Android 13+)용 모노크롬 레이어.
+
+  시스템이 알파만 보고 색을 입히므로, 다색 전경을 그대로 쓰면 명암이 사라져 덩어리가 된다.
+  그래서 상자 실루엣 + 입구 구멍 + 사진만 남긴 단색 버전을 따로 둔다.
+  사진은 상자와 겹치지 않게 배치했다 — evenOdd 에서 겹치면 그 부분이 뚫려버리기 때문.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="
+            M54,46 L78,57 L78,73 L54,84 L30,73 L30,57 Z
+            M54,50 L72,57 L54,64 L36,57 Z
+            M45.5,24 h17 a2.5,2.5 0 0 1 2.5,2.5 v14 a2.5,2.5 0 0 1 -2.5,2.5 h-17 a2.5,2.5 0 0 1 -2.5,-2.5 v-14 a2.5,2.5 0 0 1 2.5,-2.5 Z
+            M47,27.5 h14 a1,1 0 0 1 1,1 v10 a1,1 0 0 1 -1,1 h-14 a1,1 0 0 1 -1,-1 v-10 a1,1 0 0 1 1,-1 Z
+            M48,37.5 L53,31 L58,37.5 Z" />
+</vector>
