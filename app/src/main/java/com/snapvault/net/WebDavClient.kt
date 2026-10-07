@@ -80,12 +80,20 @@ class WebDavClient(cfg: BackupConfig) : UploadTarget {
      *  - 크기가 같다 → 같은 사진이 이미 올라가 있음. 임시 파일만 치우고 완료.
      *  - 크기가 다르다 → **다른 사진**이다. `name_1.jpg`, `name_2.jpg` … 로 비켜서 저장한다.
      *
+     * 원장(로컬 DB)이 없어진 채로(예: 앱을 지웠다 다시 설치) 다시 스캔되면 이미 올라간
+     * 사진도 "새 파일"로 보인다 — 매번 전체를 다시 전송한 뒤에야 중복인 걸 알면 낭비가 크므로,
+     * 전송 전에 먼저 같은 이름·크기 파일이 있는지 확인해 있으면 아예 올리지 않는다.
+     *
      * @return 실제로 저장된 원격 경로
      */
     override fun upload(request: UploadRequest): String {
         val dirPath = remoteDirFor(request.takenAtMs)
         val filename = request.filename
         ensureDir(dirPath)
+
+        val finalPath = "$dirPath/$filename"
+        if (contentLengthOf(finalPath) == request.size) return finalPath
+
         val partPath = "$dirPath/.$filename.part"
 
         val putCode = put(
