@@ -28,8 +28,9 @@ class MediaScanner(private val context: Context) {
      *
      * 두 컬렉션을 각각 질의한 뒤 합쳐서 오래된 것부터 [limit] 개만 자른다.
      * 그래야 커서가 한쪽으로만 앞서 나가 다른 쪽을 건너뛰는 일이 없다.
+     * 기본값은 무제한 — "과거 사진도 백업"을 켠 경우 한 번에 전체를 큐에 넣는다.
      */
-    fun query(sinceMs: Long, limit: Int = 2000): List<Item> {
+    fun query(sinceMs: Long, limit: Int = Int.MAX_VALUE): List<Item> {
         val found = mutableListOf<Item>()
         found += queryCollection(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, sinceMs, limit)
         found += queryCollection(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, sinceMs, limit)

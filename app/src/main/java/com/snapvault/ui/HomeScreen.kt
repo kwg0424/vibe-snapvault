@@ -109,7 +109,11 @@ fun HomeScreen(
                         onClick = onBackupNow,
                         modifier = Modifier.weight(1f),
                         // 자동 백업과 무관하게 동작한다 — 예약을 꺼둔 채 수동으로만 쓸 수 있다.
-                        enabled = state.cfg.isConfigured && state.hasMediaPermission,
+                        // Wi-Fi 전용 정책은 고정이라, 데이터(셀룰러) 등 Wi-Fi 가 아닌 상태에서는
+                        // 눌러도 결국 업로드되지 않으므로 아예 버튼을 막는다.
+                        enabled = state.cfg.isConfigured &&
+                            state.hasMediaPermission &&
+                            state.networkKind == NetworkState.Kind.WIFI_UNMETERED,
                     ) { Text("지금 백업") }
                 }
 

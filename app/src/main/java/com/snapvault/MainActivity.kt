@@ -54,6 +54,27 @@ class MainActivity : ComponentActivity() {
 
 private enum class Screen { Home, Settings, ServerSettings }
 
+private data class HomeSnapshot(
+    val cfg: BackupConfig,
+    val stats: Ledger.Stats,
+    val recent: List<Ledger.Entry>,
+    val failures: List<Ledger.Entry>,
+)
+
+/**
+ * 원장 통계에 "전체" 수치를 보정한다.
+ *
+ * Worker 가 아직 한 번도 스캔하지 않은 시점(앱을 처음 켰을 때, 또는 "과거 사진도 백업"을
+ * 막 켠 시점)에는 원장이 비어 있어 전체가 0건으로 보인다. 실제로는 DCIM 에 그만큼 사진이
+ * 있으므로, 그 옵션이 켜져 있으면 실제 매체 개수까지 바로 반영한다 — 꺼져 있으면 과거
+ * 사진은 백업 대상이 아니므로 0건이 맞다.
+ */
+private fun mergedStats(container: com.snapvault.AppContainer, cfg: BackupConfig): Ledger.Stats {
+    val ledgerStats = container.ledger.stats()
+    val scannedTotal = if (cfg.backupExisting) container.scanner.totalCount() else 0
+    return ledgerStats.copy(total = maxOf(ledgerStats.total, scannedTotal))
+}
+
 @Composable
 private fun SnapVaultRoot() {
     val context = LocalContext.current
@@ -128,18 +149,20 @@ private fun SnapVaultRoot() {
     LaunchedEffect(Unit) {
         while (true) {
             val snapshot = withContext(Dispatchers.IO) {
-                Triple(
-                    container.ledger.stats(),
-                    container.ledger.recentUploads(5),
-                    container.ledger.recentFailures(5),
+                val freshCfg = container.settings.load()
+                HomeSnapshot(
+                    cfg = freshCfg,
+                    stats = mergedStats(container, freshCfg),
+                    recent = container.ledger.recentUploads(5),
+                    failures = container.ledger.recentFailures(5),
                 )
             }
-            stats = snapshot.first
-            recent = snapshot.second
-            failures = snapshot.third
+            cfg = snapshot.cfg
+            stats = snapshot.stats
+            recent = snapshot.recent
+            failures = snapshot.failures
             uploadSpeedBps = container.uploadSpeed.currentBytesPerSecond()
             isBackingUp = container.runState.isRunning
-            cfg = withContext(Dispatchers.IO) { container.settings.load() }
             delay(1500)
         }
     }

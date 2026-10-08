@@ -47,15 +47,15 @@ fun SettingsScreen(
     var enabled by remember { mutableStateOf(initial.enabled) }
     var scheduleRealtime by remember { mutableStateOf(initial.scheduleRealtime) }
     var scheduleDaily by remember { mutableStateOf(initial.scheduleDaily) }
+    var scheduleCharging by remember { mutableStateOf(initial.scheduleCharging) }
     var backupExisting by remember { mutableStateOf(initial.backupExisting) }
-    var requireCharging by remember { mutableStateOf(initial.requireCharging) }
 
     fun current() = initial.copy(
         enabled = enabled,
         scheduleRealtime = scheduleRealtime,
         scheduleDaily = scheduleDaily,
+        scheduleCharging = scheduleCharging,
         backupExisting = backupExisting,
-        requireCharging = requireCharging,
     )
 
     /** 정책 토글은 저장 버튼 없이 바로 반영한다. */
@@ -105,23 +105,26 @@ fun SettingsScreen(
                     )
                 }
 
+                HorizontalDivider(color = Surface2)
+
                 LabeledRow(
-                    title = "충전 중에만 백업",
-                    subtitle = "배터리 소모를 줄입니다",
+                    title = "과거 사진도 백업",
+                    subtitle = "끄면 지금 이후에 추가된 사진만 올립니다",
                 ) {
                     Switch(
-                        checked = requireCharging,
-                        onCheckedChange = { requireCharging = it; commitPolicy() },
+                        checked = backupExisting,
+                        onCheckedChange = { backupExisting = it; commitPolicy() },
                     )
                 }
+
                 Text(
                     "Wi-Fi 전용은 고정입니다 — 모바일 데이터에서는 어떤 경우에도 업로드하지 않습니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                 )
+            }
 
-                HorizontalDivider(color = Surface2)
-
+            SectionCard {
                 Text("백업 시점", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                 LabeledRow(
                     title = "사진 추가 시",
@@ -149,33 +152,32 @@ fun SettingsScreen(
                         color = TextMuted,
                     )
                 }
-                if (!scheduleRealtime && !scheduleDaily) {
-                    Text(
-                        "둘 다 꺼져 있어 자동으로 올리지 않습니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Amber,
-                    )
-                }
 
                 HorizontalDivider(color = Surface2)
 
                 LabeledRow(
-                    title = "과거 사진도 백업",
-                    subtitle = "끄면 지금 이후에 추가된 사진만 올립니다",
+                    title = "충전 중일 때",
+                    subtitle = "충전 중이면 다른 시점과 별도로 한 번 더 확인해 올립니다",
                 ) {
                     Switch(
-                        checked = backupExisting,
-                        onCheckedChange = { backupExisting = it; commitPolicy() },
+                        checked = scheduleCharging,
+                        onCheckedChange = { scheduleCharging = it; commitPolicy() },
                     )
                 }
 
-                HorizontalDivider(color = Surface2)
-
-                OutlinedButton(
-                    onClick = onOpenServerSettings,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("서버 설정") }
+                if (!scheduleRealtime && !scheduleDaily && !scheduleCharging) {
+                    Text(
+                        "모두 꺼져 있어 자동으로 올리지 않습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Amber,
+                    )
+                }
             }
+
+            OutlinedButton(
+                onClick = onOpenServerSettings,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("서버 설정") }
         }
     }
 }

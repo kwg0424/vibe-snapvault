@@ -17,14 +17,16 @@ import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * 백그라운드 트리거 3종을 등록한다.
+ * 백그라운드 트리거 4종을 등록한다.
  *
  *  1. 주기 실행 — 15분 (OS 가 허용하는 최소 주기). 놓친 사진을 쓸어담는 백스톱.
  *  2. 콘텐츠 변경 트리거 — MediaStore 에 새 사진이 생기면 OS 가 깨운다.
  *     앱이 종료된 상태에서도 동작하며, 한 번 발동하면 소진되므로 다시 등록해 줘야 한다.
- *  3. 수동 실행 — 사용자가 "지금 백업" 을 눌렀을 때.
+ *  3. 충전 중 트리거 — 충전이 시작되면 그 시점에도 한 번 더 돈다. 다른 시점과 독립이라
+ *     함께 켜도, 꺼도 서로 영향이 없다.
+ *  4. 수동 실행 — 사용자가 "지금 백업" 을 눌렀을 때.
  *
- * 세 경로 모두 제약 조건이 UNMETERED 라, 데이터 상태에서는 OS 가 실행 자체를 보류한다.
+ * 네 경로 모두 네트워크 제약이 UNMETERED 라, 데이터 상태에서는 OS 가 실행 자체를 보류한다.
  */
 object BackupScheduler {
 
@@ -34,6 +36,7 @@ object BackupScheduler {
     private const val WORK_PERIODIC = "snapvault-periodic"
     private const val WORK_DAILY = "snapvault-daily"
     private const val WORK_TRIGGER = "snapvault-media-trigger"
+    private const val WORK_CHARGING = "snapvault-charging"
     private const val WORK_ONESHOT = "snapvault-oneshot"
 
     /**
@@ -46,7 +49,7 @@ object BackupScheduler {
             cancelAll(context)
             return
         }
-        // 두 시점은 독립이다 — 함께 켜면 즉시 업로드 + 새벽 보완이 같이 돈다.
+        // 세 시점은 서로 독립이다 — 함께 켜면 즉시 업로드 + 새벽 보완 + 충전 중 보완이 같이 돈다.
         val wm = WorkManager.getInstance(context)
         if (cfg.scheduleRealtime) {
             enablePeriodic(context, cfg)
@@ -59,6 +62,11 @@ object BackupScheduler {
             enableDaily(context, cfg)
         } else {
             wm.cancelUniqueWork(WORK_DAILY)
+        }
+        if (cfg.scheduleCharging) {
+            enableCharging(context)
+        } else {
+            wm.cancelUniqueWork(WORK_CHARGING)
         }
     }
 
@@ -84,7 +92,7 @@ object BackupScheduler {
     private fun enableDaily(context: Context, cfg: BackupConfig) {
         val delay = DailySchedule.delayMillisUntilNext(ZonedDateTime.now())
         val request = PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS)
-            .setConstraints(uploadConstraints(cfg.requireCharging))
+            .setConstraints(uploadConstraints(requireCharging = false))
             .setInitialDelay(delay, TimeUnit.MILLISECONDS)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
@@ -97,11 +105,29 @@ object BackupScheduler {
 
     private fun enablePeriodic(context: Context, cfg: BackupConfig) {
         val request = PeriodicWorkRequestBuilder<BackupWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(uploadConstraints(cfg.requireCharging))
+            .setConstraints(uploadConstraints(requireCharging = false))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             WORK_PERIODIC,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request,
+        )
+    }
+
+    /**
+     * 충전 중 트리거 — "사진 추가 시"/"매일 새벽"과 독립적으로, 충전 중일 때 한 번 더 훑는다.
+     *
+     * OS 최소 주기(15분) 로 깨워 그 시점에 충전 중이 아니면 WorkManager 가 조건이 맞을 때까지
+     * 자연히 보류한다. 즉 "충전이 시작되면" 이 아니라 "충전 중이면" 15분 내로 돈다.
+     */
+    private fun enableCharging(context: Context) {
+        val request = PeriodicWorkRequestBuilder<BackupWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(uploadConstraints(requireCharging = true))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            WORK_CHARGING,
             ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
@@ -120,7 +146,6 @@ object BackupScheduler {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.UNMETERED)
             .setRequiresBatteryNotLow(true)
-            .setRequiresCharging(cfg.requireCharging)
             .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
             // 연속 촬영을 한 번에 묶어서 처리하기 위한 디바운스
             .setTriggerContentUpdateDelay(15, TimeUnit.SECONDS)
@@ -152,6 +177,7 @@ object BackupScheduler {
         wm.cancelUniqueWork(WORK_PERIODIC)
         wm.cancelUniqueWork(WORK_DAILY)
         wm.cancelUniqueWork(WORK_TRIGGER)
+        wm.cancelUniqueWork(WORK_CHARGING)
         wm.cancelUniqueWork(WORK_ONESHOT)
     }
 

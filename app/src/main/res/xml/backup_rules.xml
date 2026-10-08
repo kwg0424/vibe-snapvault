@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12(API 31) 미만 기기용 Auto Backup 규칙.
+  API 31+ 는 data_extraction_rules.xml 이 대신 적용된다(fullBackupContent 는 무시됨).
+
+  목적: 앱을 지우고 다시 설치해도 "이미 올린 사진"을 다시 올리라고 하지 않게,
+  백업 원장(Room DB)과 백업 정책(서버 주소/경로 등 일반 설정)을 보존한다.
+
+  아래 두 파일만 include 했으므로, EncryptedSharedPreferences(snapvault_secure*)를 비롯한
+  나머지는 애초에 백업 대상이 아니다(include 가 있으면 명시한 것만 백업된다) — 그 안의
+  데이터는 Android Keystore 마스터키로 암호화돼 있는데, 이 키는 백업에 포함되지 않아
+  키 없이 암호문만 복원해봐야 어차피 복호화가 안 되므로 아예 복원하지 않는 편이 안전하다.
+-->
+<full-backup-content>
+    <include domain="sharedpref" path="snapvault_settings.xml" />
+    <include domain="database" path="snapvault-ledger.db" />
+</full-backup-content>

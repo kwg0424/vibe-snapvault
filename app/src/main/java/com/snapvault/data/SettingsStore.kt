@@ -37,8 +37,9 @@ data class BackupConfig(
      */
     val scheduleRealtime: Boolean = false,
     val scheduleDaily: Boolean = true,
+    /** 충전을 시작하면 그 시점에도 백업을 돌린다 — 다른 백업 시점과 독립적으로 추가되는 트리거. */
+    val scheduleCharging: Boolean = false,
     val backupExisting: Boolean = true,
-    val requireCharging: Boolean = false,
     val lastScanAt: Long = 0L,
     val lastRunAt: Long = 0L,
     val lastError: String? = null,
@@ -86,8 +87,8 @@ class SettingsStore(context: Context) {
         authState = secure.getString(KEY_AUTH_STATE, "").orEmpty(),
         scheduleRealtime = prefs.getBoolean(KEY_SCHEDULE_REALTIME, false),
         scheduleDaily = prefs.getBoolean(KEY_SCHEDULE_DAILY, true),
+        scheduleCharging = prefs.getBoolean(KEY_CHARGING, false),
         backupExisting = prefs.getBoolean(KEY_EXISTING, true),
-        requireCharging = prefs.getBoolean(KEY_CHARGING, false),
         lastScanAt = prefs.getLong(KEY_LAST_SCAN, 0L),
         lastRunAt = prefs.getLong(KEY_LAST_RUN, 0L),
         lastError = prefs.getString(KEY_LAST_ERROR, null),
@@ -125,8 +126,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_ENABLED, cfg.enabled)
             .putBoolean(KEY_SCHEDULE_REALTIME, cfg.scheduleRealtime)
             .putBoolean(KEY_SCHEDULE_DAILY, cfg.scheduleDaily)
+            .putBoolean(KEY_CHARGING, cfg.scheduleCharging)
             .putBoolean(KEY_EXISTING, cfg.backupExisting)
-            .putBoolean(KEY_CHARGING, cfg.requireCharging)
             .apply()
     }
 

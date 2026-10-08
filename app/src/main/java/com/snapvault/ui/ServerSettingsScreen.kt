@@ -29,11 +29,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import com.snapvault.data.BackupConfig
 import com.snapvault.data.BackupTarget
@@ -61,6 +66,8 @@ fun ServerSettingsScreen(
     var showPass by remember { mutableStateOf(false) }
     var apiUrl by remember { mutableStateOf(initial.apiBaseUrl) }
     var issuer by remember { mutableStateOf(initial.ssoIssuer) }
+    // 입력칸마다 키보드의 "완료"로 닫히지 않고 "다음"으로 다음 칸에 포커스가 넘어가게 한다.
+    val focusManager = LocalFocusManager.current
 
     fun current() = initial.copy(
         target = target,
@@ -149,6 +156,7 @@ fun ServerSettingsScreen(
                     canTest = canTest,
                     onTest = { onTest(current()) },
                     onSave = { onSaveServer(current()) },
+                    focusManager = focusManager,
                 )
             }
 
@@ -162,7 +170,13 @@ fun ServerSettingsScreen(
                         label = { Text("서버 URL") },
                         placeholder = { Text("https://cloud.example.com/remote.php/dav/files/me") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Next,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -173,6 +187,10 @@ fun ServerSettingsScreen(
                         label = { Text("백업 경로") },
                         placeholder = { Text("/app/snapvault") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
@@ -186,6 +204,10 @@ fun ServerSettingsScreen(
                         onValueChange = { user = it },
                         label = { Text("아이디") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -199,7 +221,13 @@ fun ServerSettingsScreen(
                         } else {
                             PasswordVisualTransformation()
                         },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { focusManager.clearFocus() },
+                        ),
                         trailingIcon = {
                             TextButton(onClick = { showPass = !showPass }) {
                                 Text(if (showPass) "숨기기" else "보기")
@@ -247,6 +275,7 @@ private fun ApiSection(
     canTest: Boolean,
     onTest: () -> Unit,
     onSave: () -> Unit,
+    focusManager: FocusManager,
 ) {
     SectionCard {
         Text("API", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
@@ -257,7 +286,13 @@ private fun ApiSection(
             label = { Text("API 주소") },
             placeholder = { Text("https://example.com/api") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Next,
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -267,7 +302,13 @@ private fun ApiSection(
             label = { Text("SSO 서버") },
             placeholder = { Text("https://sso.example.com") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { focusManager.clearFocus() },
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
