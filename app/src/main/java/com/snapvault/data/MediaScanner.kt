@@ -83,6 +83,31 @@ class MediaScanner(private val context: Context) {
         countIn(MediaStore.Images.Media.EXTERNAL_CONTENT_URI) +
             countIn(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
 
+    /**
+     * 주어진 id 중 기기에 실제로 남아있는 것만 돌려준다.
+     *
+     * 원장에서 삭제된 사진을 걸러낼 때 쓴다. `Files` 컬렉션을 쓰면 사진/동영상 구분 없이
+     * 한 번에 확인할 수 있다. SQLite 변수 개수 제한을 피하려 청크로 나눠 질의한다.
+     */
+    fun existingIds(ids: List<Long>): Set<Long> {
+        if (ids.isEmpty()) return emptySet()
+        val found = mutableSetOf<Long>()
+        ids.chunked(500).forEach { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            context.contentResolver.query(
+                MediaStore.Files.getContentUri("external"),
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns._ID} IN ($placeholders)",
+                chunk.map { it.toString() }.toTypedArray(),
+                null,
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                while (c.moveToNext()) found += c.getLong(idCol)
+            }
+        }
+        return found
+    }
+
     private fun countIn(collection: Uri): Int {
         val (scopeClause, scopeArg) = dcimScope()
         return context.contentResolver.query(

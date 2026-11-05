@@ -12,12 +12,18 @@ import com.snapvault.data.Ledger
 import com.snapvault.data.MediaScanner
 import com.snapvault.net.FatalUploadException
 import com.snapvault.net.ApiClient
+import com.snapvault.net.MediaMissingException
 import com.snapvault.net.UploadRequest
 import com.snapvault.net.UploadTarget
 import com.snapvault.net.WebDavClient
 import com.snapvault.util.NetworkState
 import com.snapvault.util.Permissions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -61,12 +67,22 @@ class BackupWorker(
             return@withContext Result.success()
         }
         container.runState.start()
-        try {
+        val result = try {
             runBackup(cfg, container, settings, ledger, manual)
         } finally {
             container.runState.stop()
             uploadLock.unlock()
         }
+
+        // 매일 트리거는 1회성이라 한 번 실행되면 소진된다. 재시도(Result.retry()) 중에는
+        // 손대지 않는다 — 여기서 다시 걸면 당장 돌아야 할 오늘 재시도(30초~5시간 백오프)가
+        // "내일 새벽"으로 밀려 버린다. 완결된(성공/포기) 실행에서만 다시 걸어야, 어쩌다
+        // 오늘 늦게(예: 오후) 돌았어도 다음 날은 "다음 새벽 N시" 기준으로 스스로 돌아온다.
+        // (Result.Retry 는 @RestrictTo 라 타입 체크 대신 Result.retry() 와 동등 비교한다.)
+        if (result != Result.retry()) {
+            BackupScheduler.armDailyTrigger(applicationContext, cfg)
+        }
+        result
     }
 
     private suspend fun runBackup(
@@ -94,6 +110,12 @@ class BackupWorker(
         }
 
         scan(effectiveCfg, container.scanner, ledger, settings::setLastScanAt)
+
+        // 업로드를 시도하기 전에, 대기/실패 중 기기에서 이미 삭제된 사진을 먼저 걸러낸다.
+        // 이미 "실패"로 고정된 행은 재시도 버튼을 눌러야 큐로 돌아오므로 업로드 시도만으로는
+        // 안 걸러진다 — 그래서 실행마다 선제적으로 확인해 "전체/대기/실패" 수치를 바로 맞춘다.
+        val pruned = ledger.pruneMissing(container.scanner)
+        if (pruned > 0) Log.i(TAG, "삭제된 사진 ${pruned}건 원장에서 제거")
 
         val total = ledger.pendingCount()
         if (total == 0) {
@@ -129,7 +151,8 @@ class BackupWorker(
 
                     try {
                         val start = System.currentTimeMillis()
-                        val remoteId = uploader.upload(
+                        val remoteId = uploadCancellable(
+                            uploader,
                             UploadRequest(
                                 resolver = applicationContext.contentResolver,
                                 uri = container.scanner.uriFor(item.id, item.mime),
@@ -143,6 +166,11 @@ class BackupWorker(
                         ledger.markUploaded(item.id, remoteId)
                         done++
                         updateNotification(done, total)
+                    } catch (e: MediaMissingException) {
+                        // 올리기 전에 기기에서 이미 삭제된 사진 — 재시도해도 영원히 실패하므로
+                        // 원장에서 완전히 지운다. 그대로 두면 "대기" 건수가 영영 줄지 않는다.
+                        Log.i(TAG, "삭제된 사진 — 원장에서 제거: ${item.filename}")
+                        ledger.remove(item.id)
                     } catch (e: FatalUploadException) {
                         // 인증 실패 같은 상황에서 큐 전체를 태우지 않고 즉시 멈춘다.
                         Log.e(TAG, "치명적 오류로 백업 중단", e)
@@ -150,6 +178,8 @@ class BackupWorker(
                         settings.setLastError(e.message)
                         return Result.success()
                     } catch (e: Exception) {
+                        // "중지"로 인한 취소라면 네트워크 오류로 집계하지 않고 바로 멈춘다.
+                        if (isStopped) return Result.retry()
                         Log.w(TAG, "업로드 실패: ${item.filename}", e)
                         ledger.markFailed(item.id, e.message ?: e.javaClass.simpleName, retryable = true)
                     }
@@ -163,6 +193,30 @@ class BackupWorker(
         settings.setLastError(null)
         return if (ledger.pendingCount() > 0) Result.retry() else Result.success()
     }
+
+    /**
+     * [UploadTarget.upload] 는 블로킹 네트워크 호출이라 "중지"를 눌러도 코루틴 취소만으로는
+     * 끼어들지 못한다(중단점이 없다). 업로드를 별도 코루틴에서 돌리는 동안 [isStopped] 를
+     * 짧은 주기로 감시해, 눌리는 순간 [UploadTarget.cancel] 로 소켓을 직접 끊어 깨운다.
+     */
+    private suspend fun uploadCancellable(uploader: UploadTarget, request: UploadRequest): String =
+        coroutineScope {
+            val job = async(Dispatchers.IO) { uploader.upload(request) }
+            val watcher = launch {
+                while (isActive) {
+                    if (isStopped) {
+                        uploader.cancel()
+                        break
+                    }
+                    delay(STOP_POLL_MS)
+                }
+            }
+            try {
+                job.await()
+            } finally {
+                watcher.cancel()
+            }
+        }
 
     /** 설정된 백업 대상에 맞는 업로더를 만든다. 나머지 로직은 대상과 무관하게 동일하다. */
     private fun uploaderFor(cfg: BackupConfig): UploadTarget = when (cfg.target) {
@@ -240,5 +294,8 @@ class BackupWorker(
         /** WorkManager 의 10분 실행 한도보다 짧게 끊고, 남으면 retry 로 넘긴다. */
         private const val BUDGET_MS = 9 * 60 * 1000L
         private const val BATCH_SIZE = 16
+
+        /** "중지"가 눌렸는지 감시하는 주기. 블로킹 업로드를 이 정도 지연 안에 깨운다. */
+        private const val STOP_POLL_MS = 150L
     }
 }

@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 /**
  * 최소한의 WebDAV 클라이언트 — PROPFIND / MKCOL / PUT / MOVE / DELETE.
  *
- * 업로드는 `.name.part` 로 PUT 한 뒤 MOVE 로 확정한다. 전송이 중간에 끊겨도
+ * 업로드는 `name.part` 로 PUT 한 뒤 MOVE 로 확정한다. 전송이 중간에 끊겨도
  * 서버에 깨진 사진이 정식 파일명으로 남지 않게 하기 위한 것.
  */
 class WebDavClient(cfg: BackupConfig) : UploadTarget {
@@ -44,6 +44,8 @@ class WebDavClient(cfg: BackupConfig) : UploadTarget {
 
     /** 이미 MKCOL 을 확인한 경로. 사진마다 MKCOL 을 반복하지 않기 위한 캐시. */
     private val ensuredDirs = mutableSetOf<String>()
+
+    override fun cancel() = client.dispatcher.cancelAll()
 
     // ---------------------------------------------------------------- 공개 API
 
@@ -94,14 +96,21 @@ class WebDavClient(cfg: BackupConfig) : UploadTarget {
         val finalPath = "$dirPath/$filename"
         if (contentLengthOf(finalPath) == request.size) return finalPath
 
-        val partPath = "$dirPath/.$filename.part"
+        // 앞에 점을 붙인 숨김파일로 두지 않는다 — 일부 서버/리버스 프록시가 보안상
+        // "."으로 시작하는 경로를 차단해 PUT 이 404 로 떨어지는 경우가 있다.
+        val partPath = "$dirPath/$filename.part"
 
-        val putCode = put(
+        val (putCode, putDetail) = put(
             partPath,
             UriRequestBody(request.resolver, request.uri, request.size, request.mime),
         )
         if (putCode !in 200..299) {
-            throw classify(putCode, "업로드(PUT) 실패: $filename")
+            val message = if (putDetail.isNotBlank()) {
+                "업로드(PUT) 실패: $filename [$putDetail]"
+            } else {
+                "업로드(PUT) 실패: $filename"
+            }
+            throw classify(putCode, message)
         }
 
         var candidate = filename
@@ -185,8 +194,27 @@ class WebDavClient(cfg: BackupConfig) : UploadTarget {
                 .method("MKCOL", EMPTY_BODY),
         )
 
-    private fun put(path: String, body: RequestBody): Int =
-        execute(Request.Builder().url(resolve(path)).put(body))
+    /**
+     * PUT 만 실패 시 응답 본문을 함께 돌려준다 — 같은 파일이 몇 시간째 똑같이 404 로
+     * 죽는 경우처럼, 상태 코드만으로는 "진짜 WebDAV 404"인지 "리버스 프록시가 만든
+     * 에러 페이지"인지 구분이 안 돼 다음 디버깅 리포트에 원인을 남기기 위함이다.
+     */
+    private fun put(path: String, body: RequestBody): Pair<Int, String> {
+        val request = Request.Builder()
+            .url(resolve(path))
+            .put(body)
+            .header("Authorization", auth)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        client.newCall(request).execute().use { response ->
+            val detail = if (response.code !in 200..299) {
+                runCatching { response.body?.string() }.getOrNull().orEmpty().take(200)
+            } else {
+                ""
+            }
+            return response.code to detail
+        }
+    }
 
     /**
      * MOVE. `Destination` 은 **경로만** 보낸다.

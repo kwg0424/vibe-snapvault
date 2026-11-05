@@ -1,6 +1,7 @@
 package com.snapvault.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -42,10 +46,17 @@ fun SectionCard(
 }
 
 @Composable
-fun StatPill(label: String, value: Int, tint: Color, modifier: Modifier = Modifier) {
+fun StatPill(
+    label: String,
+    value: Int,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     Column(
         modifier = modifier
             .background(Surface2, RoundedCornerShape(14.dp))
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .padding(vertical = 12.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -102,4 +113,12 @@ fun relativeTime(epochMs: Long): String {
         days < 30 -> "${days}일 전"
         else -> "오래 전"
     }
+}
+
+private val ABSOLUTE_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+/** "2026-10-23 17:05:30" 처럼 절대 시각으로 표시한다. */
+fun absoluteTime(epochMs: Long): String {
+    if (epochMs <= 0L) return "기록 없음"
+    return Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(ABSOLUTE_TIME_FORMAT)
 }

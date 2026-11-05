@@ -38,6 +38,12 @@ abstract class AssetDao {
     abstract fun backedOff(pending: String): List<AssetEntity>
 
     @Query(
+        "SELECT * FROM assets WHERE status IN (:statuses) " +
+            "ORDER BY modifiedAt ASC LIMIT :limit",
+    )
+    abstract fun byStatuses(statuses: List<String>, limit: Int): List<AssetEntity>
+
+    @Query(
         "SELECT * FROM assets " +
             "WHERE status = :pending AND (nextRetryAt IS NULL OR nextRetryAt <= :now) " +
             "ORDER BY modifiedAt ASC LIMIT :limit",
@@ -66,6 +72,12 @@ abstract class AssetDao {
 
     @Query("DELETE FROM assets WHERE status IN (:statuses)")
     abstract fun deleteByStatus(statuses: List<String>): Int
+
+    @Query("DELETE FROM assets WHERE id = :id")
+    abstract fun deleteById(id: Long)
+
+    @Query("DELETE FROM assets WHERE id IN (:ids)")
+    abstract fun deleteByIds(ids: List<Long>)
 
     // -------------------------------------------------------------- 트랜잭션
 

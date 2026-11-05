@@ -41,6 +41,8 @@ class ApiClient(
         .followSslRedirects(false)
         .build()
 
+    override fun cancel() = client.dispatcher.cancelAll()
+
     override fun testConnection(): String? {
         val request = Request.Builder()
             .url(resolve("gallery", "date"))

@@ -59,7 +59,7 @@ object BackupScheduler {
             wm.cancelUniqueWork(WORK_TRIGGER)
         }
         if (cfg.scheduleDaily) {
-            enableDaily(context, cfg)
+            enableDaily(context)
         } else {
             wm.cancelUniqueWork(WORK_DAILY)
         }
@@ -82,25 +82,41 @@ object BackupScheduler {
     }
 
     /**
-     * 매일 [DailySchedule.DEFAULT_HOUR] 시에 한 번 실행한다.
+     * 매일 [DailySchedule.DEFAULT_HOUR] 시에 한 번 실행되도록 예약한다.
      *
-     * 정확한 시각은 보장되지 않는다 — WorkManager 는 Doze 와 제약(Wi-Fi 등)을 함께 보므로,
-     * 그 시각에 Wi-Fi 가 아니거나 기기가 깊은 절전이면 조건이 맞는 다음 기회로 밀린다.
-     * 정시 실행이 꼭 필요하면 정확 알람(SCHEDULE_EXACT_ALARM)이 필요한데,
+     * `PeriodicWorkRequest(24h)` 대신, "다음 N시까지" 지연시킨 1회성 작업을 [armDailyTrigger] 로
+     * 매번 다시 거는 방식을 쓴다 — PeriodicWorkRequest 는 한 번 밀리면(그 시각에 Wi-Fi 가
+     * 아니거나 절전 상태라 조건이 맞는 다음 기회로 늦게 실행되면) 다음 주기도 **그 밀린
+     * 시각을 기준으로 24시간 뒤**에 다시 잡혀, 한 번 오후로 밀리면 계속 오후에 눌러붙는
+     * 문제가 있었다. 1회성 작업은 실행될 때마다 [DailySchedule.delayMillisUntilNext] 로
+     * "다음 새벽 N시"를 새로 계산해 다시 걸기 때문에, 어쩌다 늦게 돌아도 다음 날은
+     * 스스로 새벽 시각으로 돌아온다.
+     *
+     * 정확한 시각은 여전히 보장되지 않는다 — WorkManager 는 Doze 와 제약(Wi-Fi 등)을 함께
+     * 보므로, 그 시각에 Wi-Fi 가 아니거나 기기가 깊은 절전이면 조건이 맞는 다음 기회로
+     * 밀린다. 정시 실행이 꼭 필요하면 정확 알람(SCHEDULE_EXACT_ALARM)이 필요한데,
      * 백업 앱은 그 권한의 사용 목적에 해당하지 않는다.
      */
-    private fun enableDaily(context: Context, cfg: BackupConfig) {
+    private fun enableDaily(context: Context) {
         val delay = DailySchedule.delayMillisUntilNext(ZonedDateTime.now())
-        val request = PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS)
+        val request = OneTimeWorkRequestBuilder<BackupWorker>()
             .setConstraints(uploadConstraints(requireCharging = false))
             .setInitialDelay(delay, TimeUnit.MILLISECONDS)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            WORK_DAILY,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request,
-        )
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(WORK_DAILY, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    /**
+     * 매일 트리거를 (재)등록한다. [armMediaTrigger] 와 같은 이유로 — 1회성 작업이라 한 번
+     * 실행되면 소진되므로, 어떤 트리거로 들어왔든 백업이 끝날 때마다 다시 걸어서
+     * "다음 새벽 N시"로 스스로 맞춰지게 한다.
+     */
+    fun armDailyTrigger(context: Context, cfg: BackupConfig) {
+        if (!cfg.enabled || !cfg.isConfigured) return
+        if (!cfg.scheduleDaily) return
+        enableDaily(context)
     }
 
     private fun enablePeriodic(context: Context, cfg: BackupConfig) {

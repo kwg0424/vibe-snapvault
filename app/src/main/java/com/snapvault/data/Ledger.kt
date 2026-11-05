@@ -33,6 +33,7 @@ class Ledger(context: Context) {
     }
 
     data class Entry(
+        val id: Long,
         val filename: String,
         val detail: String,
         val at: Long,
@@ -144,12 +145,24 @@ class Ledger(context: Context) {
 
     fun recentUploads(limit: Int): List<Entry> =
         dao.recentByStatus(STATUS_UPLOADED, limit).map {
-            Entry(it.filename, it.remotePath.orEmpty(), it.updatedAt)
+            Entry(it.id, it.filename, it.remotePath.orEmpty(), it.updatedAt)
         }
 
     fun recentFailures(limit: Int): List<Entry> =
         dao.recentByStatus(STATUS_FAILED, limit).map {
-            Entry(it.filename, it.lastError.orEmpty(), it.updatedAt)
+            Entry(it.id, it.filename, it.lastError.orEmpty(), it.updatedAt)
+        }
+
+    /**
+     * "대기" 목록 — 대기/업로드 중인 것만 보여준다.
+     *
+     * 실패는 여기 포함하지 않는다 — "실패 목록"이 따로 있는데 같은 항목이 서로 다른 정렬로
+     * 두 군데에 겹쳐 보이면 순서가 뒤섞인 것처럼 보인다.
+     */
+    fun pendingEntries(limit: Int): List<Entry> =
+        dao.byStatuses(listOf(STATUS_PENDING, STATUS_UPLOADING), limit).map {
+            val detail = if (it.status == STATUS_UPLOADING) "업로드 중" else "대기 중"
+            Entry(it.id, it.filename, detail, it.modifiedAt)
         }
 
     fun clear() = dao.deleteAll()
@@ -157,6 +170,30 @@ class Ledger(context: Context) {
     /** 아직 못 올린 항목만 비운다. 이미 올린 기록은 남겨 중복 업로드를 막는다. */
     fun clearQueued(): Int =
         dao.deleteByStatus(listOf(STATUS_PENDING, STATUS_UPLOADING, STATUS_FAILED))
+
+    /** 기기에서 이미 삭제된 것으로 확인된 항목을 원장에서 지운다. */
+    fun remove(id: Long) = dao.deleteById(id)
+
+    /**
+     * 대기/업로드중/실패 상태인 항목 중 기기에서 이미 삭제된 것을 선제적으로 걸러낸다.
+     *
+     * 업로드를 실제로 시도해야만 걸리는 [MediaMissingException] 경로와 달리, 이미 재시도
+     * 한도를 넘겨 "실패"로 고정된 행은 사용자가 재시도를 누르기 전까지 다시 시도되지 않아
+     * 그 경로로는 안 걸러진다 — 그래서 스캔마다 한 번씩 직접 확인해 지운다.
+     *
+     * @return 제거한 항목 수
+     */
+    fun pruneMissing(scanner: MediaScanner): Int {
+        val candidates = dao.byStatuses(
+            listOf(STATUS_PENDING, STATUS_UPLOADING, STATUS_FAILED),
+            Int.MAX_VALUE,
+        )
+        if (candidates.isEmpty()) return 0
+        val existing = scanner.existingIds(candidates.map { it.id })
+        val missingIds = candidates.map { it.id }.filterNot { it in existing }
+        if (missingIds.isNotEmpty()) dao.deleteByIds(missingIds)
+        return missingIds.size
+    }
 
     companion object {
         private const val DB_NAME = "snapvault-ledger.db"

@@ -42,6 +42,14 @@ fun SettingsScreen(
     /** 정책 토글이 바뀔 때마다 즉시 호출된다. 화면은 그대로 둔다. */
     onPolicyChange: (BackupConfig) -> Unit,
     onOpenServerSettings: () -> Unit,
+    /**
+     * 실패한 항목이 남아있는지. [BackupConfig.lastError] 는 업로드 루프가 끝나면 개별 실패가
+     * 있어도 null 로 지워지므로, 그것만으론 "실패 목록"에 뭔가 떠 있는 상태를 못 잡는다.
+     */
+    hasFailures: Boolean,
+    /** 결과/진행 메시지. 수집 중엔 "수집 중…", 끝나면 저장 경로 또는 오류 메시지. */
+    debugReportMessage: String?,
+    onCollectDebugReport: () -> Unit,
     onClose: () -> Unit,
 ) {
     var enabled by remember { mutableStateOf(initial.enabled) }
@@ -178,6 +186,18 @@ fun SettingsScreen(
                 onClick = onOpenServerSettings,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("서버 설정") }
+
+            // 업로드 오류가 있을 때만 노출한다 — 평소엔 디버깅용 버튼이 화면을 차지하지 않는다.
+            if (initial.lastError != null || hasFailures) {
+                OutlinedButton(
+                    onClick = onCollectDebugReport,
+                    enabled = debugReportMessage != "수집 중…",
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("디버깅 오류 내역 수집") }
+                debugReportMessage?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                }
+            }
         }
     }
 }

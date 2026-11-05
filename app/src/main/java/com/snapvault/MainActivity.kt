@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +33,7 @@ import com.snapvault.ui.ServerSettingsScreen
 import com.snapvault.ui.SettingsScreen
 import com.snapvault.ui.SnapVaultTheme
 import com.snapvault.ui.TestResult
+import com.snapvault.util.DebugReport
 import com.snapvault.util.NetworkState
 import com.snapvault.util.Permissions
 import com.snapvault.work.BackupScheduler
@@ -59,6 +63,7 @@ private data class HomeSnapshot(
     val stats: Ledger.Stats,
     val recent: List<Ledger.Entry>,
     val failures: List<Ledger.Entry>,
+    val pending: List<Ledger.Entry>,
 )
 
 /**
@@ -86,10 +91,15 @@ private fun SnapVaultRoot() {
     var stats by remember { mutableStateOf(Ledger.Stats()) }
     var recent by remember { mutableStateOf(emptyList<Ledger.Entry>()) }
     var failures by remember { mutableStateOf(emptyList<Ledger.Entry>()) }
+    var pending by remember { mutableStateOf(emptyList<Ledger.Entry>()) }
     var uploadSpeedBps by remember { mutableStateOf(0L) }
     var isBackingUp by remember { mutableStateOf(false) }
     var permissionTick by remember { mutableStateOf(0) }
     var testResult by remember { mutableStateOf<TestResult>(TestResult.Idle) }
+    var debugReportMessage by remember { mutableStateOf<String?>(null) }
+    // 새 오류가 뜨면 한 번만 팝업으로 알린다 — 같은 오류로 매 polling 마다 다시 띄우지 않는다.
+    var lastShownError by remember { mutableStateOf<String?>(null) }
+    var errorDialogMessage by remember { mutableStateOf<String?>(null) }
 
     // 설정/서버 설정에서 뒤로가기는 "닫기"와 같게 — 앱이 종료되지 않고 이전 화면으로 돌아간다.
     BackHandler(enabled = screen != Screen.Home) {
@@ -155,14 +165,24 @@ private fun SnapVaultRoot() {
                     stats = mergedStats(container, freshCfg),
                     recent = container.ledger.recentUploads(5),
                     failures = container.ledger.recentFailures(5),
+                    pending = container.ledger.pendingEntries(50),
                 )
             }
             cfg = snapshot.cfg
             stats = snapshot.stats
             recent = snapshot.recent
             failures = snapshot.failures
+            pending = snapshot.pending
             uploadSpeedBps = container.uploadSpeed.currentBytesPerSecond()
             isBackingUp = container.runState.isRunning
+
+            val error = snapshot.cfg.lastError
+            if (error != null && error != lastShownError) {
+                errorDialogMessage = error
+                lastShownError = error
+            } else if (error == null) {
+                lastShownError = null
+            }
             delay(1500)
         }
     }
@@ -185,6 +205,7 @@ private fun SnapVaultRoot() {
                     isBackingUp = isBackingUp,
                     recent = recent,
                     failures = failures,
+                    pending = pending,
                 ),
                 onOpenSettings = {
                     testResult = TestResult.Idle
@@ -213,6 +234,17 @@ private fun SnapVaultRoot() {
             onOpenServerSettings = {
                 testResult = TestResult.Idle
                 screen = Screen.ServerSettings
+            },
+            hasFailures = stats.failed > 0,
+            debugReportMessage = debugReportMessage,
+            onCollectDebugReport = {
+                debugReportMessage = "수집 중…"
+                scope.launch {
+                    debugReportMessage = withContext(Dispatchers.IO) {
+                        runCatching { DebugReport.collect(context, container) }
+                            .getOrElse { "수집 실패: ${it.message}" }
+                    }
+                }
             },
             onClose = { screen = Screen.Home },
         )
@@ -251,6 +283,17 @@ private fun SnapVaultRoot() {
                 screen = Screen.Settings
             },
             onClose = { screen = Screen.Settings },
+        )
+    }
+
+    errorDialogMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { errorDialogMessage = null },
+            title = { Text("백업 오류") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { errorDialogMessage = null }) { Text("확인") }
+            },
         )
     }
 }

@@ -1,6 +1,11 @@
 package com.snapvault.ui
 
+import android.content.ContentUris
+import android.provider.MediaStore
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,11 +13,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,10 +34,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import coil.compose.SubcomposeAsyncImage
 import com.snapvault.data.BackupConfig
 import com.snapvault.data.Ledger
 import com.snapvault.util.DailySchedule
@@ -47,6 +65,7 @@ data class HomeState(
     val isBackingUp: Boolean,
     val recent: List<Ledger.Entry>,
     val failures: List<Ledger.Entry>,
+    val pending: List<Ledger.Entry>,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +78,15 @@ fun HomeScreen(
     onRetryFailed: () -> Unit,
     onRequestPermission: () -> Unit,
 ) {
+    // "최근 업로드" 목록의 시간 표시를 상대 시간/절대 시각으로 전환한다.
+    var useAbsoluteTime by remember { mutableStateOf(false) }
+    // "대기" 통계를 누르면 지금 큐에 있는 항목 목록을 펼쳐 보여준다.
+    var showPendingList by remember { mutableStateOf(false) }
+    // 목록에서 파일명을 누르면 그 사진/동영상을 미리본다.
+    var previewId by remember { mutableStateOf<Long?>(null) }
+    // "실패 목록"에서 항목을 누르면 전체 오류 메시지를 보여준다.
+    var errorDetail by remember { mutableStateOf<Ledger.Entry?>(null) }
+
     Scaffold(
         containerColor = Ink,
         topBar = {
@@ -92,7 +120,11 @@ fun HomeScreen(
                 PermissionCard(state.hasPartialPermission, onRequestPermission)
             }
 
-            ProgressCard(state.stats, state.uploadSpeedBps)
+            ProgressCard(
+                stats = state.stats,
+                uploadSpeedBps = state.uploadSpeedBps,
+                onPendingClick = { showPendingList = !showPendingList },
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -141,20 +173,49 @@ fun HomeScreen(
                 }
             }
 
+            if (showPendingList && state.pending.isNotEmpty()) {
+                SectionCard {
+                    Text("대기 목록", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    state.pending.forEach { entry ->
+                        EntryRow(entry.filename, entry.detail, Amber, onClick = { previewId = entry.id })
+                    }
+                }
+            }
+
             if (state.failures.isNotEmpty()) {
                 SectionCard {
                     Text("실패 목록", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                     state.failures.forEach { entry ->
-                        EntryRow(entry.filename, entry.detail, Danger)
+                        // 오류 메시지가 길어 한 줄에 다 넣으면 줄바꿈으로 뒤섞여 보인다 —
+                        // 짧은 안내만 보이고, 누르면 전체 메시지를 팝업으로 보여준다.
+                        EntryRow(entry.filename, "오류 보기", Danger, onClick = { errorDetail = entry })
                     }
                 }
             }
 
             if (state.recent.isNotEmpty()) {
                 SectionCard {
-                    Text("최근 업로드", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "최근 업로드",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { useAbsoluteTime = !useAbsoluteTime }) {
+                            Text(if (useAbsoluteTime) "상대 시간" else "시간 변환")
+                        }
+                    }
                     state.recent.forEach { entry ->
-                        EntryRow(entry.filename, relativeTime(entry.at), TealSoft)
+                        val timeText = if (useAbsoluteTime) {
+                            absoluteTime(entry.at)
+                        } else {
+                            relativeTime(entry.at)
+                        }
+                        EntryRow(entry.filename, timeText, TealSoft, onClick = { previewId = entry.id })
                     }
                 }
             }
@@ -162,10 +223,61 @@ fun HomeScreen(
             Spacer(Modifier.height(16.dp))
         }
     }
+
+    previewId?.let { id ->
+        ImagePreviewDialog(id = id, onDismiss = { previewId = null })
+    }
+
+    errorDetail?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { errorDetail = null },
+            title = { Text(entry.filename) },
+            text = { Text(entry.detail) },
+            confirmButton = {
+                TextButton(onClick = { errorDetail = null }) { Text("확인") }
+            },
+        )
+    }
+}
+
+/** 목록에서 파일명을 눌렀을 때 뜨는 이미지/동영상 미리보기 팝업. */
+@Composable
+private fun ImagePreviewDialog(id: Long, onDismiss: () -> Unit) {
+    val uri = remember(id) {
+        ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), id)
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .size(320.dp)
+                .background(Surface1, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            SubcomposeAsyncImage(
+                model = uri,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+                loading = { CircularProgressIndicator(color = Teal) },
+                error = {
+                    Text(
+                        "미리볼 수 없습니다\n(동영상이거나 이미 삭제됨)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextMuted,
+                    )
+                },
+            )
+        }
+    }
 }
 
 @Composable
-private fun ProgressCard(stats: Ledger.Stats, uploadSpeedBps: Long) {
+private fun ProgressCard(
+    stats: Ledger.Stats,
+    uploadSpeedBps: Long,
+    onPendingClick: () -> Unit,
+) {
     SectionCard {
         Text("백업 진행률", style = MaterialTheme.typography.labelLarge, color = TextMuted)
         Row(verticalAlignment = Alignment.Bottom) {
@@ -205,7 +317,13 @@ private fun ProgressCard(stats: Ledger.Stats, uploadSpeedBps: Long) {
             if (stats.total > 0) {
                 StatPill("전체", stats.total, TextPrimary, Modifier.weight(1f))
             }
-            StatPill("대기", stats.pending + stats.failed, Amber, Modifier.weight(1f))
+            StatPill(
+                "대기",
+                stats.pending + stats.failed,
+                Amber,
+                Modifier.weight(1f),
+                onClick = onPendingClick,
+            )
             StatPill("완료", stats.uploaded, TealSoft, Modifier.weight(1f))
             StatPill("실패", stats.failed, Danger, Modifier.weight(1f))
         }
@@ -268,13 +386,22 @@ private fun PermissionCard(partial: Boolean, onRequest: () -> Unit) {
 }
 
 @Composable
-private fun EntryRow(name: String, detail: String, tint: androidx.compose.ui.graphics.Color) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun EntryRow(
+    name: String,
+    detail: String,
+    tint: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text = name,
             style = MaterialTheme.typography.bodySmall,
             color = TextPrimary,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
@@ -283,6 +410,10 @@ private fun EntryRow(name: String, detail: String, tint: androidx.compose.ui.gra
             style = MaterialTheme.typography.labelSmall,
             color = tint,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            // 긴 오류 메시지라도 파일명 칸을 밀어내지 못하게 폭을 고정한다 —
+            // 이게 없으면 이름과 상세가 한 줄에서 서로 밀고 당기며 뒤섞여 보인다.
+            modifier = Modifier.widthIn(max = 120.dp),
         )
     }
 }

@@ -5,6 +5,7 @@ import android.net.Uri
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody
 import okio.BufferedSink
+import java.io.FileNotFoundException
 import java.io.IOException
 
 /**
@@ -12,6 +13,9 @@ import java.io.IOException
  * 이게 던져지면 Worker 는 큐 전체를 태우지 않고 즉시 멈춘다.
  */
 class FatalUploadException(message: String) : IOException(message)
+
+/** 업로드하려던 사진/동영상이 이미 기기에서 삭제된 경우. 재시도해도 의미가 없다. */
+class MediaMissingException(message: String) : IOException(message)
 
 data class UploadRequest(
     val resolver: ContentResolver,
@@ -35,6 +39,9 @@ interface UploadTarget {
 
     /** @return 원장에 기록할 원격 식별자 (WebDAV 는 경로, 자체 API 는 그룹/파일명) */
     fun upload(request: UploadRequest): String
+
+    /** 진행 중인 전송을 즉시 끊는다. "중지"를 눌렀을 때 블로킹 중인 네트워크 호출을 깨우기 위함. */
+    fun cancel() {}
 }
 
 /**
@@ -53,8 +60,13 @@ class UriRequestBody(
     override fun contentLength() = size
 
     override fun writeTo(sink: BufferedSink) {
-        val input = resolver.openInputStream(uri)
-            ?: throw IOException("사진을 열 수 없습니다: $uri")
+        // 행이 아예 사라진 MediaStore id 는 null 을 돌려주지 않고 FileNotFoundException 을
+        // 던진다("No item at content://...") — null 체크만으론 못 잡는다.
+        val input = try {
+            resolver.openInputStream(uri)
+        } catch (e: FileNotFoundException) {
+            throw MediaMissingException("사진을 열 수 없습니다 — 이미 삭제된 것으로 보입니다: $uri")
+        } ?: throw MediaMissingException("사진을 열 수 없습니다 — 이미 삭제된 것으로 보입니다: $uri")
         input.use {
             val buffer = ByteArray(64 * 1024)
             while (true) {
