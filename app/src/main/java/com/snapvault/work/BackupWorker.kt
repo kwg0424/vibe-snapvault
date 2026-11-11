@@ -150,6 +150,13 @@ class BackupWorker(
                     if (isStopped) return Result.retry()
 
                     try {
+                        // 큐에 넣은 뒤 사진이 편집돼 크기가 바뀌었을 수 있다 — 캐시된 크기를
+                        // 그대로 Content-Length 로 선언하면 실제 바이트 수와 달라 전송 자체가
+                        // 막힌다("expected N bytes but received M"). 업로드 직전에 항상
+                        // 현재 크기를 다시 확인한다.
+                        val freshSize = container.scanner.currentSize(item.id, item.mime)
+                            ?: throw MediaMissingException("사진을 찾을 수 없습니다: ${item.filename}")
+
                         val start = System.currentTimeMillis()
                         val remoteId = uploadCancellable(
                             uploader,
@@ -157,12 +164,12 @@ class BackupWorker(
                                 resolver = applicationContext.contentResolver,
                                 uri = container.scanner.uriFor(item.id, item.mime),
                                 filename = item.filename,
-                                size = item.size,
+                                size = freshSize,
                                 mime = item.mime,
                                 takenAtMs = item.modifiedAt,
                             ),
                         )
-                        speed.record(item.size, System.currentTimeMillis() - start)
+                        speed.record(freshSize, System.currentTimeMillis() - start)
                         ledger.markUploaded(item.id, remoteId)
                         done++
                         updateNotification(done, total)

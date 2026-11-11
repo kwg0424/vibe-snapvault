@@ -150,6 +150,29 @@ class MediaScanner(private val context: Context) {
         return ContentUris.withAppendedId(collection, id)
     }
 
+    /**
+     * 지금 이 순간 기기에 있는 실제 파일 크기. 없으면 null(=삭제됨).
+     *
+     * 큐에 넣을 때 기록해 둔 크기를 그대로 믿으면 안 된다 — 큐에 들어간 뒤 사진이
+     * 편집(크롭/필터 등)되면 실제 파일 크기가 바뀌는데, 옛 크기를 Content-Length 로
+     * 선언한 채 올리면 실제 바이트 수와 달라 OkHttp 가 전송 자체를 막아버린다
+     * ("expected N bytes but received M"). 업로드 직전에 항상 다시 확인한다.
+     */
+    fun currentSize(id: Long, mime: String): Long? {
+        val collection = if (mime.startsWith("video/")) {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        return context.contentResolver.query(
+            collection,
+            arrayOf(MediaStore.MediaColumns.SIZE),
+            "${MediaStore.MediaColumns._ID} = ?",
+            arrayOf(id.toString()),
+            null,
+        )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+    }
+
     companion object {
         /**
          * 백업 범위가 바뀔 때마다 올린다.
