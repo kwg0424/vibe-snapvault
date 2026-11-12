@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.snapvault.data.BackupConfig
@@ -96,9 +97,8 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 자동 백업은 나머지 정책을 모두 좌우하는 상위 스위치라 맨 위에 따로 둔다.
             SectionCard {
-                Text("백업 정책", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-
                 LabeledRow(
                     title = "자동 백업",
                     subtitle = if (enabled) {
@@ -112,8 +112,13 @@ fun SettingsScreen(
                         onCheckedChange = { enabled = it; commitPolicy() },
                     )
                 }
+            }
 
-                HorizontalDivider(color = Surface2)
+            // 자동 백업이 꺼져 있으면 아래 세부 정책은 의미가 없다 — 음영 처리하고
+            // 조작도 막는다. 서버 설정은 이 스위치와 무관하게 항상 쓸 수 있어야 하므로
+            // 이 블록 밖에 둔다.
+            SectionCard(modifier = Modifier.alpha(if (enabled) 1f else 0.4f)) {
+                Text("백업 정책", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
 
                 LabeledRow(
                     title = "과거 사진도 백업",
@@ -121,25 +126,20 @@ fun SettingsScreen(
                 ) {
                     Switch(
                         checked = backupExisting,
+                        enabled = enabled,
                         onCheckedChange = { backupExisting = it; commitPolicy() },
                     )
                 }
 
-                Text(
-                    "Wi-Fi 전용은 고정입니다 — 모바일 데이터에서는 어떤 경우에도 업로드하지 않습니다.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted,
-                )
-            }
+                HorizontalDivider(color = Surface2)
 
-            SectionCard {
-                Text("백업 시점", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                 LabeledRow(
                     title = "사진 추가 시",
                     subtitle = "추가되는 즉시 올립니다. 놓친 것은 15분 주기로 확인",
                 ) {
                     Switch(
                         checked = scheduleRealtime,
+                        enabled = enabled,
                         onCheckedChange = { scheduleRealtime = it; commitPolicy() },
                     )
                 }
@@ -149,6 +149,7 @@ fun SettingsScreen(
                 ) {
                     Switch(
                         checked = scheduleDaily,
+                        enabled = enabled,
                         onCheckedChange = { scheduleDaily = it; commitPolicy() },
                     )
                 }
@@ -169,11 +170,12 @@ fun SettingsScreen(
                 ) {
                     Switch(
                         checked = scheduleCharging,
+                        enabled = enabled,
                         onCheckedChange = { scheduleCharging = it; commitPolicy() },
                     )
                 }
 
-                if (!scheduleRealtime && !scheduleDaily && !scheduleCharging) {
+                if (enabled && !scheduleRealtime && !scheduleDaily && !scheduleCharging) {
                     Text(
                         "모두 꺼져 있어 자동으로 올리지 않습니다.",
                         style = MaterialTheme.typography.bodySmall,
