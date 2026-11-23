@@ -21,6 +21,12 @@ android {
         // AppAuth 의 RedirectUriReceiverActivity 가 쓰는 스킴.
         // oidc.client 에 등록된 redirect_uri = snapvault://callback
         manifestPlaceholders["appAuthRedirectScheme"] = "snapvault"
+
+        // 네이티브 라이브러리는 androidx.graphics.path 등 의존성이 전이로 들고 오는 것뿐이고
+        // 직접 NDK 코드는 없다. 배포 기기가 모두 arm64 라 다른 ABI 는 묶을 필요가 없다.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -37,7 +43,10 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            // AGP 9 의 optimization{packageScope} DSL 은 이 프로젝트의 AGP 8.13.2 에 없다.
+            // 같은 목적(R8 축소/난독화)을 내는 AGP 8 표준 스위치로 대신한다.
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
